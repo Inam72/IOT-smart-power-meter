@@ -1,0 +1,667 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Room Monitor</title>
+<style>
+:root {
+  --bg: #F3F5F4; --card: #FFFFFF; --ink: #18222B; --muted: #5C6B73; --line: #DCE3E0;
+  --grid: #E9EEEC; --accent: #0B6E5F; --accent-ink: #FFFFFF; --accent-soft: #E3F1EE;
+  --free: #1E9E4A; --busy: #D23A2E; --held: #C8741A; --field: #F7F9F8;
+  --font: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --mono: ui-monospace, "SF Mono", Consolas, monospace;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0E1316; --card: #151C20; --ink: #DCE4E8; --muted: #8E9DA5; --line: #27333A;
+    --grid: #1E282D; --accent: #4CC7AE; --accent-ink: #062A23; --accent-soft: #15302B;
+    --free: #4CD07A; --busy: #F0675B; --held: #EFA24E; --field: #11171A; color-scheme: dark;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.45 var(--font); }
+main { max-width: 560px; margin: 0 auto; padding: 20px 16px 48px; }
+header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 16px; }
+h1 { font-size: 22px; margin: 0; letter-spacing: -0.01em; }
+h2 { font-size: 15px; margin: 0 0 12px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); }
+.live { font-size: 13px; color: var(--muted); display: flex; align-items: center; gap: 6px; }
+.dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
+.dot.on { background: var(--free); }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 18px; margin-bottom: 16px; min-width: 0; }
+.muted { color: var(--muted); }
+[hidden] { display: none !important; }
+
+/* room */
+.room { display: grid; grid-template-columns: auto 1fr; gap: 18px; align-items: center; }
+.count { font-size: 64px; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; min-width: 1.2ch; text-align: center; }
+.count small { display: block; font-size: 13px; font-weight: 500; color: var(--muted); margin-top: 6px; }
+.state { font-size: 24px; font-weight: 700; line-height: 1.1; display: flex; align-items: center; gap: 8px; }
+.state svg { width: 22px; height: 22px; flex: none; }
+.state.occ { color: var(--accent); } .state.empty { color: var(--muted); }
+.sub { color: var(--muted); font-size: 14px; margin-top: 4px; }
+.bar { height: 6px; border-radius: 99px; background: var(--field); border: 1px solid var(--line); overflow: hidden; margin-top: 10px; }
+.bar i { display: block; height: 100%; width: 0; background: var(--held); border-radius: 99px; transition: width .4s; }
+.fix { display: flex; gap: 8px; margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--line); align-items: center; }
+.fix label { font-size: 13px; color: var(--muted); flex: 1; }
+.fix input { width: 72px; font: inherit; color: var(--ink); background: var(--field); border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; }
+button { font: inherit; font-weight: 600; padding: 8px 14px; border-radius: 10px; cursor: pointer; border: 1px solid var(--line); background: transparent; color: var(--ink); }
+button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.msg { font-size: 13px; margin: 8px 0 0; min-height: 1em; } .msg:empty { display: none; }
+.msg.err { color: var(--busy); } .msg.ok { color: var(--free); }
+
+/* current */
+.hero { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.hero b { font-size: 44px; line-height: 1; font-variant-numeric: tabular-nums; }
+.hero span { color: var(--muted); font-size: 15px; }
+.chart { position: relative; margin-top: 14px; touch-action: pan-y; background: var(--field); border: 1px solid var(--line); border-radius: 10px; padding: 8px 6px 4px; }
+.chart canvas { display: block; width: 100%; height: 190px; }
+.tip { position: absolute; pointer-events: none; background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 6px 9px; font-size: 13px; box-shadow: 0 4px 14px rgba(0,0,0,.12); white-space: nowrap; transform: translate(-50%, -110%); }
+.tip b { font-variant-numeric: tabular-nums; }
+.tip small { display: block; color: var(--muted); font-family: var(--mono); font-size: 11px; }
+details { margin-top: 12px; font-size: 14px; }
+summary { cursor: pointer; color: var(--muted); }
+table { width: 100%; border-collapse: collapse; margin-top: 8px; font-variant-numeric: tabular-nums; }
+th, td { text-align: left; padding: 4px 0; border-top: 1px solid var(--line); }
+th { color: var(--muted); font-weight: 500; }
+td:last-child, th:last-child { text-align: right; }
+.wait { padding: 26px 0; text-align: center; color: var(--muted); }
+
+/* alerts */
+.alert { display: flex; gap: 10px; align-items: flex-start; background: var(--card); border: 2px solid var(--busy); border-left: 6px solid var(--busy); border-radius: 10px; padding: 12px 14px; margin-bottom: 10px; font-size: 14px; animation: pulse 1.2s ease-in-out infinite; }
+@keyframes pulse { 0%, 100% { box-shadow: 0 0 0 0 rgba(210,58,46,.35); } 50% { box-shadow: 0 0 0 6px rgba(210,58,46,0); } }
+.alert svg { width: 18px; height: 18px; flex: none; color: var(--busy); margin-top: 1px; }
+.alert p { margin: 0; flex: 1; min-width: 0; }
+.alert small { display: block; color: var(--muted); margin-top: 2px; }
+.alert button { font-size: 18px; line-height: 1; border: 0; color: var(--muted); padding: 0 2px; }
+.stats { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; margin-top: 8px; }
+.stat { background: var(--field); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
+.stat small { display: block; font-size: 12px; color: var(--muted); }
+.stat b { font-size: 20px; font-variant-numeric: tabular-nums; }
+.stat.waste b { color: var(--held); }
+.actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
+.btn { display: inline-block; text-decoration: none; font: inherit; font-size: 13px; font-weight: 600; padding: 7px 12px; border-radius: 10px; border: 1px solid var(--line); color: var(--ink); background: var(--field); }
+.rssi { font-size: 12px; font-family: var(--mono); color: var(--muted); padding: 3px 7px; border-radius: 99px; border: 1px solid var(--line); background: var(--field); }
+footer { text-align: center; font-size: 12px; color: var(--muted); }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Room Monitor</h1>
+    <div class="live"><span class="dot" id="dot"></span><span id="live">Connecting…</span></div>
+  </header>
+
+  <div id="alerts" role="status" aria-live="assertive"></div>
+  <div id="glanceBar" class="card" style="padding:12px 16px;display:flex;align-items:center;justify-content:space-between;gap:10px;border-left:5px solid var(--free)">
+    <div id="glanceText" style="font-weight:700;font-size:15px">Checking room status…</div>
+    <div id="effGrade" style="font-family:var(--mono);font-size:13px;font-weight:700;padding:3px 9px;border-radius:99px;border:1px solid var(--line);background:var(--field)">Grade –</div>
+  </div>
+  <div id="actionBox" class="card" hidden style="border-left:5px solid var(--accent);padding:12px 16px;font-size:14px"></div>
+
+  <section class="card" aria-labelledby="roomH">
+    <h2 id="roomH">Room (IR Occupancy Sensor)</h2>
+    <div class="room">
+      <div class="count"><span id="people">–</span><small>inside</small></div>
+      <div>
+        <div class="state empty" id="state">–</div>
+        <div class="sub" id="beamWarn" hidden style="color:var(--held);font-weight:600">⚠ IR sensor blocked (&gt; 5 s) — check doorway</div>
+        <div class="sub" id="emptyFor" hidden></div>
+        <div class="bar" id="emptyBar" hidden><i id="emptyFill"></i></div>
+      </div>
+    </div>
+    <div class="chart" id="occChart" style="margin-top:14px">
+      <canvas id="occCv" style="height:150px" aria-label="Occupancy over time"></canvas>
+    </div>
+    <form class="fix" id="fix">
+      <label for="fixN">Count wrong? Set it to</label>
+      <input id="fixN" type="number" min="0" max="999" inputmode="numeric" required>
+      <button type="submit">Set</button>
+    </form>
+    <p class="msg" id="fixMsg"></p>
+  </section>
+
+  <section class="card" aria-labelledby="curH">
+    <h2 id="curH">Current (ADC Shunt Sensor)</h2>
+    <div id="curWait" class="wait">Calibrating… keep the load off</div>
+    <div id="curBody" hidden>
+      <div class="hero"><b id="ma">–</b><span id="volts"></span></div>
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-top:8px">
+        <div class="sub" style="margin:0">Detected load: <b id="loadTag" style="color:var(--accent)">–</b></div>
+        <div id="rangeBar" style="display:flex;gap:4px">
+          <button type="button" data-win="0" style="font-size:12px;padding:4px 9px;background:var(--accent);color:var(--accent-ink);border-color:var(--accent)">All</button>
+          <button type="button" data-win="300" style="font-size:12px;padding:4px 9px">5m</button>
+          <button type="button" data-win="60" style="font-size:12px;padding:4px 9px">1m</button>
+        </div>
+      </div>
+      <div class="chart" id="chart">
+        <canvas id="cv" aria-label="Current over time"></canvas>
+        <div class="tip" id="tip" hidden></div>
+      </div>
+      <div class="actions">
+        <a class="btn" href="/api/export/history.csv" download="live_history.csv">Export Live CSV</a>
+      </div>
+      <details>
+        <summary>Show as table</summary>
+        <table><thead><tr><th>Time</th><th>Current (mA)</th></tr></thead><tbody id="rows"></tbody></table>
+      </details>
+    </div>
+  </section>
+
+  <section class="card" aria-labelledby="engH">
+    <h2 id="engH">Energy &amp; Waste (This Session)</h2>
+    <div class="stats">
+      <div class="stat"><small>Live Power</small><b id="pwrW">0.00 W</b></div>
+      <div class="stat"><small>Total Used</small><b id="totWh">0.000 Wh</b></div>
+      <div class="stat waste"><small>Energy Wasted (Empty)</small><b id="wstWh">0.000 Wh</b></div>
+      <div class="stat waste"><small>Wasted Cost</small><b id="wstCost">Rs. 0.00</b></div>
+    </div>
+    <div class="sub" id="wstEq" style="margin-top:10px">No energy wasted while empty yet.</div>
+  </section>
+
+  <section class="card" aria-labelledby="wkH">
+    <h2 id="wkH">Weekly Report (Last 7 Days)</h2>
+    <div id="ecoCmp" class="sub" style="font-weight:600;color:var(--free);margin-bottom:6px"></div>
+    <div class="sub" id="wkSum">Loading weekly summary…</div>
+    <table>
+      <thead><tr><th>Date</th><th>Wasted Wh</th><th>Cost</th></tr></thead>
+      <tbody id="wkRows"></tbody>
+    </table>
+    <div class="actions">
+      <a class="btn" href="/api/export/weekly.csv" download="weekly_report.csv">Export Weekly CSV</a>
+    </div>
+  </section>
+
+  <section class="card" aria-labelledby="evH">
+    <h2 id="evH">Activity Timeline</h2>
+    <table>
+      <thead><tr><th>Time</th><th>Event</th></tr></thead>
+      <tbody id="evRows"><tr><td colspan="2" class="muted">Waiting for events…</td></tr></tbody>
+    </table>
+  </section>
+
+  <footer id="foot">&nbsp;</footer>
+</main>
+
+<script>
+(function () {
+  "use strict";
+  var $ = function (id) { return document.getElementById(id); };
+  var last = null, dismissed = {}, failCount = 0;
+  var ICON_ALERT = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 3 2 21h20L12 3z"/><path d="M12 10v5M12 18v.5"/></svg>';
+  var ICON_PERSON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="7" r="4"/><path d="M4 21c0-4 4-6 8-6s8 2 8 6"/></svg>';
+  var ICON_EMPTY = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M15 12h.5"/></svg>';
+
+  function hhmmss(t) { return new Date(t * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" }); }
+  function fmtMa(v) { return v >= 1000 ? (v / 1000).toFixed(2) + " A" : v.toFixed(2) + " mA"; }
+  function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
+
+  function api(path, body) {
+    var opts = body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : {};
+    return fetch("/api/" + path, opts).then(function (r) {
+      return r.json().then(function (j) { if (!r.ok || !j.ok) throw new Error(j.error || "Error"); return j; });
+    });
+  }
+
+  // ---------- room ----------
+  function renderRoom(s) {
+    $("people").textContent = s.people;
+    var st = $("state");
+    if (s.people > 0) { st.className = "state occ"; st.innerHTML = ICON_PERSON + "Occupied"; }
+    else { st.className = "state empty"; st.innerHTML = ICON_EMPTY + "Empty"; }
+    $("beamWarn").hidden = !s.beam_blocked;
+    var countdown = s.empty_for_s !== null;
+    $("emptyFor").hidden = !(s.people === 0);
+    $("emptyBar").hidden = !countdown;
+    if (countdown) {
+      var left = s.empty_alert_s - s.empty_for_s;
+      $("emptyFor").textContent = "Empty with load ON for " + s.empty_for_s + " s" +
+        (left > 0 ? " · alert in " + left + " s" : " · ALERT ACTIVE");
+      $("emptyFill").style.width = Math.min(100, 100 * s.empty_for_s / s.empty_alert_s) + "%";
+    } else if (s.people === 0) {
+      $("emptyFor").textContent = "Room empty · load is OFF (no alert)";
+    }
+    document.title = s.alert_active ? "⚠ ALERT — Room Monitor" : "Room Monitor";
+  }
+
+  $("fix").addEventListener("submit", function (e) {
+    e.preventDefault();
+    var n = parseInt($("fixN").value, 10), m = $("fixMsg");
+    api("reset", { count: n }).then(function () {
+      m.className = "msg ok"; m.textContent = "Count set to " + n; $("fixN").value = ""; poll();
+    }).catch(function (err) { m.className = "msg err"; m.textContent = err.message; });
+  });
+
+  // ---------- alerts ----------
+  function renderAlerts(s) {
+    var box = $("alerts"), html = "";
+    if (s.alert_active) {
+      html += '<div class="alert" style="background:rgba(210,58,46,.12)">' + ICON_ALERT +
+        '<p><b>⚠ ALERT:</b> Room empty for ' + (s.empty_for_s || s.empty_alert_s || 30) + ' s — <b>' +
+        esc(s.detected_load || "Load") + '</b> left ON (' + (s.current_ma || 0).toFixed(1) +
+        ' mA)<small>Turn off the load to stop wasting energy</small></p></div>';
+    }
+    (s.alerts || []).slice().reverse().forEach(function (a) {
+      var key = (a.id !== undefined ? a.id + ":" : "") + a.text;
+      if (dismissed[key] || s.now - a.t > 600 || s.alert_active) return;
+      html += '<div class="alert">' + ICON_ALERT + '<p>' + esc(a.text) +
+        '<small>' + hhmmss(a.t) + '</small></p><button aria-label="Dismiss" data-k="' + esc(key) + '">×</button></div>';
+    });
+    box.innerHTML = html;
+  }
+  $("alerts").addEventListener("click", function (e) {
+    var k = e.target.getAttribute && e.target.getAttribute("data-k");
+    if (k) { dismissed[k] = 1; if (last) renderAlerts(last); }
+  });
+
+  // ---------- current chart (HTML5 Canvas: All / 5m / 1m dynamic window) ----------
+  var PAD = { l: 52, r: 12, t: 12, b: 34 }, geo = null, hoverX = null;
+  var allHistory = [], chartWin = 0; // 0 = All time (full session)
+
+  function mergeHistory(h) {
+    if (!h || !h.length) return;
+    if (!allHistory.length) { allHistory = h.slice(); return; }
+    var lastT = allHistory[allHistory.length - 1][0];
+    if (h[0][0] > lastT) { allHistory = allHistory.concat(h); return; }
+    for (var i = 0; i < h.length; i++) {
+      if (h[i][0] > lastT) allHistory.push(h[i]);
+    }
+  }
+
+  function getWindowPts() {
+    if (!allHistory.length) return [];
+    return chartWin > 0 ? allHistory.slice(-chartWin) : allHistory;
+  }
+
+  $("rangeBar").addEventListener("click", function (e) {
+    var w = e.target.getAttribute && e.target.getAttribute("data-win");
+    if (w === null) return;
+    chartWin = parseInt(w, 10) || 0;
+    var btns = $("rangeBar").querySelectorAll("button");
+    for (var i = 0; i < btns.length; i++) {
+      var active = parseInt(btns[i].getAttribute("data-win"), 10) === chartWin;
+      btns[i].style.background = active ? "var(--accent)" : "transparent";
+      btns[i].style.color = active ? "var(--accent-ink)" : "var(--ink)";
+      btns[i].style.borderColor = active ? "var(--accent)" : "var(--line)";
+    }
+    if (last) { renderChart(last); renderOccupancyChart(last); }
+  });
+
+  function niceMax(v) {
+    var tops = [20, 40, 60, 80, 100, 120, 160, 200, 240, 300, 400, 500, 600, 800, 1000, 1200, 1600, 2000, 3000, 4000];
+    for (var i = 0; i < tops.length; i++) {
+      if (v <= tops[i]) return tops[i];
+    }
+    return Math.ceil(v / 400) * 400;
+  }
+
+  function fmtAgo(sec) {
+    if (sec <= 0) return "now";
+    if (sec < 60) return "−" + Math.round(sec) + "s";
+    if (sec < 3600) return "−" + (sec / 60).toFixed(sec % 60 === 0 ? 0 : 1) + "m";
+    return "−" + (sec / 3600).toFixed(1) + "h";
+  }
+
+  function cssVar(name, fallback) {
+    var v = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+    return v || fallback;
+  }
+
+  function renderChart(s) {
+    var cv = $("cv"), pts = getWindowPts();
+    var rect = cv.getBoundingClientRect();
+    var W = Math.max(260, Math.floor(rect.width || cv.parentNode.clientWidth || 460));
+    var H = 190;
+    var dpr = window.devicePixelRatio || 1;
+    if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) {
+      cv.width = Math.round(W * dpr);
+      cv.height = Math.round(H * dpr);
+    }
+    var ctx = cv.getContext("2d");
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, W, H);
+    if (!pts.length) { geo = null; return; }
+
+    var count = pts.length;
+    var span = Math.max(1, Math.round(pts[count - 1][0] - pts[0][0]));
+
+    var peak = Math.max.apply(null, pts.map(function (p) { return p[1]; }));
+    var ymax = niceMax(peak * 1.15);
+    var plotW = W - PAD.l - PAD.r;
+    var plotTop = PAD.t, plotBot = H - PAD.b - 6;
+    var xAt = function (idx) { return count === 1 ? PAD.l + plotW : PAD.l + plotW * (idx / (count - 1)); };
+    var y = function (v) { return plotBot - (plotBot - plotTop) * (v / ymax); };
+
+    var colAccent = cssVar("--accent", "#0B6E5F");
+    var colGrid = cssVar("--grid", "#DCE3E0");
+    var colMuted = cssVar("--muted", "#5C6B73");
+    var colHeld = cssVar("--held", "#C8741A");
+    var colCard = cssVar("--card", "#FFFFFF");
+
+    // Gridlines & Y labels
+    ctx.font = '11px ui-monospace, "SF Mono", Consolas, monospace';
+    ctx.textBaseline = "middle";
+    ctx.textAlign = "right";
+    for (var i = 0; i <= 4; i++) {
+      var val = ymax * i / 4, yy = y(val);
+      ctx.strokeStyle = colGrid;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(PAD.l, yy);
+      ctx.lineTo(W - PAD.r, yy);
+      ctx.stroke();
+      ctx.fillStyle = colMuted;
+      var lbl = ymax >= 1000 ? (val / 1000).toFixed(2) + "A" : String(Math.round(val));
+      ctx.fillText(lbl, PAD.l - 6, yy);
+    }
+
+    // Dashed alert threshold line
+    if (s.alert_current_ma && s.alert_current_ma < ymax) {
+      var ay = y(s.alert_current_ma);
+      ctx.save();
+      ctx.strokeStyle = colHeld;
+      ctx.lineWidth = 1;
+      ctx.setLineDash([4, 4]);
+      ctx.beginPath();
+      ctx.moveTo(PAD.l, ay);
+      ctx.lineTo(W - PAD.r, ay);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // X-axis time labels + Axis Titles (with units)
+    ctx.fillStyle = colMuted;
+    ctx.textBaseline = "alphabetic";
+    var tStartLbl = chartWin === 0 ? hhmmss(pts[0][0]) : fmtAgo(span);
+    var tMidLbl = chartWin === 0 ? hhmmss(pts[Math.floor(count / 2)][0]) : fmtAgo(span / 2);
+    ctx.textAlign = "left";   ctx.fillText(tStartLbl, PAD.l, H - 14);
+    ctx.textAlign = "center"; ctx.fillText(tMidLbl, PAD.l + plotW / 2, H - 14);
+    ctx.textAlign = "right";  ctx.fillText("now", W - PAD.r, H - 14);
+    ctx.textAlign = "center"; ctx.fillText(chartWin === 0 ? "Time (all session)" : "Time (relative)", PAD.l + plotW / 2, H - 2);
+    ctx.save();
+    ctx.translate(11, (plotTop + plotBot) / 2);
+    ctx.rotate(-Math.PI / 2);
+    ctx.textAlign = "center";
+    ctx.fillText(ymax >= 1000 ? "Current (A)" : "Current (mA)", 0, 0);
+    ctx.restore();
+
+    // Area fill + 2.5px data line
+    ctx.beginPath();
+    if (count === 1) {
+      ctx.moveTo(PAD.l, y(pts[0][1]));
+      ctx.lineTo(W - PAD.r, y(pts[0][1]));
+    } else {
+      for (var k = 0; k < count; k++) {
+        var px = xAt(k), py = y(pts[k][1]);
+        if (k === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+      }
+    }
+    ctx.strokeStyle = colAccent;
+    ctx.lineWidth = 2.5;
+    ctx.lineJoin = "round";
+    ctx.lineCap = "round";
+    ctx.stroke();
+
+    if (count > 1) {
+      ctx.lineTo(xAt(count - 1), plotBot);
+      ctx.lineTo(xAt(0), plotBot);
+      ctx.closePath();
+      ctx.save();
+      ctx.globalAlpha = 0.15;
+      ctx.fillStyle = colAccent;
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // Latest point dot
+    var lx = xAt(count - 1), ly = y(pts[count - 1][1]);
+    ctx.beginPath();
+    ctx.arc(lx, ly, 4.5, 0, Math.PI * 2);
+    ctx.fillStyle = colAccent;
+    ctx.fill();
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = colCard;
+    ctx.stroke();
+
+    geo = { pts: pts, xAt: xAt, y: y, W: W, plotTop: plotTop, plotBot: plotBot };
+    if (hoverX !== null) {
+      var bestIdx = 0, bd = 1e9;
+      pts.forEach(function (p, idx) { var dd = Math.abs(xAt(idx) - hoverX); if (dd < bd) { bd = dd; bestIdx = idx; } });
+      var hx = xAt(bestIdx), hy = y(pts[bestIdx][1]);
+      ctx.save();
+      ctx.strokeStyle = colMuted;
+      ctx.lineWidth = 1;
+      ctx.setLineDash([3, 3]);
+      ctx.beginPath(); ctx.moveTo(hx, plotTop); ctx.lineTo(hx, plotBot); ctx.stroke();
+      ctx.restore();
+      ctx.beginPath(); ctx.arc(hx, hy, 5, 0, Math.PI * 2);
+      ctx.fillStyle = colAccent; ctx.fill();
+      ctx.lineWidth = 2; ctx.strokeStyle = colCard; ctx.stroke();
+
+      var tip = $("tip");
+      tip.innerHTML = "<b>" + fmtMa(pts[bestIdx][1]) + "</b><small>" + hhmmss(pts[bestIdx][0]) + "</small>";
+      tip.hidden = false;
+      tip.style.left = Math.max(52, Math.min(W - 52, hx)) + "px";
+      tip.style.top = hy + "px";
+    }
+  }
+
+  function renderOccupancyChart(s) {
+    var cv = $("occCv"), pts = getWindowPts();
+    var rect = cv.getBoundingClientRect();
+    var W = Math.max(260, Math.floor(rect.width || cv.parentNode.clientWidth || 460));
+    var H = 150;
+    var dpr = window.devicePixelRatio || 1;
+    if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) {
+      cv.width = Math.round(W * dpr);
+      cv.height = Math.round(H * dpr);
+    }
+    var ctx = cv.getContext("2d");
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, W, H);
+    if (!pts.length) return;
+
+    var count = pts.length;
+    var span = Math.max(1, Math.round(pts[count - 1][0] - pts[0][0]));
+    var maxP = Math.max(2, Math.max.apply(null, pts.map(function (p) { return p[2] || 0; })));
+    var padL = 48, padR = 12, plotTop = 10, plotBot = H - 34;
+    var plotW = W - padL - padR;
+    var xAt = function (idx) { return count === 1 ? padL + plotW : padL + plotW * (idx / (count - 1)); };
+    var y = function (v) { return plotBot - (plotBot - plotTop) * (v / maxP); };
+
+    var colAccent = cssVar("--accent", "#0B6E5F");
+    var colGrid = cssVar("--grid", "#DCE3E0");
+    var colMuted = cssVar("--muted", "#5C6B73");
+    var colCard = cssVar("--card", "#FFFFFF");
+
+    ctx.font = '11px ui-monospace, "SF Mono", Consolas, monospace';
+    ctx.textBaseline = "middle";
+    ctx.textAlign = "right";
+    var yStep = maxP <= 4 ? 1 : Math.ceil(maxP / 4);
+    for (var v = 0; v <= maxP; v += yStep) {
+      var yy = y(v);
+      ctx.strokeStyle = colGrid; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(padL, yy); ctx.lineTo(W - padR, yy); ctx.stroke();
+      ctx.fillStyle = colMuted;
+      ctx.fillText(String(v), padL - 6, yy);
+    }
+
+    ctx.fillStyle = colMuted;
+    ctx.textBaseline = "alphabetic";
+    var tStartLbl = chartWin === 0 ? hhmmss(pts[0][0]) : fmtAgo(span);
+    var tMidLbl = chartWin === 0 ? hhmmss(pts[Math.floor(count / 2)][0]) : fmtAgo(span / 2);
+    ctx.textAlign = "left";   ctx.fillText(tStartLbl, padL, H - 14);
+    ctx.textAlign = "center"; ctx.fillText(tMidLbl, padL + plotW / 2, H - 14);
+    ctx.textAlign = "right";  ctx.fillText("now", W - padR, H - 14);
+    ctx.textAlign = "center"; ctx.fillText(chartWin === 0 ? "Time (all session)" : "Time (relative)", padL + plotW / 2, H - 2);
+    ctx.save();
+    ctx.translate(11, (plotTop + plotBot) / 2);
+    ctx.rotate(-Math.PI / 2);
+    ctx.textAlign = "center";
+    ctx.fillText("People (count)", 0, 0);
+    ctx.restore();
+
+    // Step-line for discrete occupancy counts
+    ctx.beginPath();
+    if (count === 1) {
+      var y0 = y(pts[0][2] || 0);
+      ctx.moveTo(padL, y0); ctx.lineTo(W - padR, y0);
+    } else {
+      for (var k = 0; k < count; k++) {
+        var px = xAt(k), py = y(pts[k][2] || 0);
+        if (k === 0) ctx.moveTo(px, py);
+        else { ctx.lineTo(px, y(pts[k - 1][2] || 0)); ctx.lineTo(px, py); }
+      }
+    }
+    ctx.strokeStyle = colAccent; ctx.lineWidth = 2.5;
+    ctx.stroke();
+
+    if (count > 1) {
+      ctx.lineTo(xAt(count - 1), plotBot);
+      ctx.lineTo(xAt(0), plotBot);
+      ctx.closePath();
+      ctx.save(); ctx.globalAlpha = 0.14; ctx.fillStyle = colAccent; ctx.fill(); ctx.restore();
+    }
+
+    var lx = xAt(count - 1), ly = y(pts[count - 1][2] || 0);
+    ctx.beginPath(); ctx.arc(lx, ly, 4, 0, Math.PI * 2);
+    ctx.fillStyle = colAccent; ctx.fill();
+    ctx.lineWidth = 2; ctx.strokeStyle = colCard; ctx.stroke();
+  }
+
+  function hideHover() { hoverX = null; $("tip").hidden = true; if (last) renderChart(last); }
+  $("chart").addEventListener("pointermove", function (e) {
+    if (!geo) return;
+    var r = $("cv").getBoundingClientRect();
+    hoverX = e.clientX - r.left;
+    if (last) renderChart(last);
+  });
+  $("chart").addEventListener("pointerleave", hideHover);
+
+  function renderCurrent(s) {
+    $("curWait").hidden = s.calibrated;
+    $("curBody").hidden = !s.calibrated;
+    if (!s.calibrated || s.current_ma === null) return;
+    $("ma").textContent = fmtMa(s.current_ma);
+    $("volts").textContent = s.voltage_v.toFixed(3) + " V across the sense resistor";
+    $("loadTag").textContent = s.detected_load || "–";
+    renderChart(s);
+    renderOccupancyChart(s);
+    var rows = "";
+    s.history.slice(-20).reverse().forEach(function (p) { rows += "<tr><td>" + hhmmss(p[0]) + "</td><td>" + p[1].toFixed(1) + "</td></tr>"; });
+    $("rows").innerHTML = rows;
+  }
+
+  function renderGlance(s) {
+    var bar = $("glanceBar"), txt = $("glanceText"), grd = $("effGrade");
+    var eff = s.efficiency_pct !== undefined ? s.efficiency_pct : 100;
+    var letter = s.efficiency_grade || "A+";
+    grd.textContent = eff + "% · " + letter;
+
+    if (s.alert_active) {
+      bar.style.borderLeftColor = "var(--busy)";
+      txt.textContent = "⚠ Wasting Energy — " + (s.detected_load || "Load") + " ON in empty room";
+    } else if (s.empty_for_s !== null) {
+      bar.style.borderLeftColor = "var(--held)";
+      txt.textContent = "⏳ Room empty with " + (s.detected_load || "load") + " ON (" + s.empty_for_s + " s)";
+    } else {
+      bar.style.borderLeftColor = "var(--free)";
+      txt.textContent = s.people > 0 ? "😊 Room Occupied — Energy in active use" : "😊 Room Empty & All Loads Off — Efficient";
+    }
+  }
+
+  function renderEnergy(s) {
+    var cur = s.currency || "Rs.";
+    $("pwrW").textContent = (s.power_w || 0).toFixed(2) + " W";
+    $("totWh").textContent = (s.total_wh || 0).toFixed(4) + " Wh";
+    $("wstWh").textContent = (s.wasted_wh || 0).toFixed(4) + " Wh";
+    $("wstCost").textContent = cur + " " + (s.wasted_cost || 0).toFixed(3);
+    if ((s.wasted_wh || 0) > 0) {
+      var ledMin = (s.wasted_wh / 10) * 60;
+      $("wstEq").textContent = "Wasted for " + (s.waste_s || 0) + " s while empty (~" +
+        ledMin.toFixed(1) + " min of a 10 W LED bulb · @" + s.supply_volts + " V, " +
+        cur + " " + s.tariff_per_kwh + "/kWh)";
+    } else {
+      $("wstEq").textContent = "No energy wasted while empty yet (@" + s.supply_volts + " V).";
+    }
+  }
+
+  function renderWeekly(s) {
+    var cur = s.currency || "Rs.", list = s.weekly || [], cmp = $("ecoCmp");
+    if (!list.length) {
+      cmp.textContent = "";
+      $("wkSum").textContent = "No weekly data recorded yet.";
+      $("wkRows").innerHTML = "";
+      return;
+    }
+    var todayW = list[0].wasted_wh;
+    if (list.length >= 2) {
+      var yestW = list[1].wasted_wh;
+      if (todayW <= yestW) {
+        var pct = yestW > 0 ? Math.round((1 - todayW / yestW) * 100) : 0;
+        cmp.style.color = "var(--free)";
+        cmp.textContent = "😊 Today is cleaner than yesterday" + (pct > 0 ? " (−" + pct + "% waste) — great job!" : " — keep it up!");
+      } else {
+        cmp.style.color = "var(--held)";
+        cmp.textContent = "⚠ Today has +" + (todayW - yestW).toFixed(4) + " Wh more waste than yesterday.";
+      }
+    } else if (todayW === 0) {
+      cmp.style.color = "var(--free)";
+      cmp.textContent = "😊 Zero energy wasted today — spotless!";
+    } else {
+      cmp.style.color = "var(--muted)";
+      cmp.textContent = "Tracking today's baseline (" + todayW.toFixed(4) + " Wh wasted) to compare tomorrow.";
+    }
+
+    var sumW = 0, sumC = 0, html = "";
+    list.forEach(function (d) {
+      sumW += d.wasted_wh; sumC += d.cost;
+      html += "<tr><td>" + esc(d.date) + "</td><td>" + d.wasted_wh.toFixed(4) + "</td><td>" +
+        esc(cur) + " " + d.cost.toFixed(3) + "</td></tr>";
+    });
+    $("wkSum").textContent = list.length + "-day total wasted: " + sumW.toFixed(4) + " Wh (" +
+      cur + " " + sumC.toFixed(3) + ")";
+    $("wkRows").innerHTML = html;
+  }
+
+  function renderActionAndEvents(s) {
+    var box = $("actionBox");
+    if (s.beam_blocked) {
+      box.hidden = false;
+      box.innerHTML = "<b>Action needed:</b> Doorway IR sensor has been blocked for &gt; 5 s. Clear the doorway or realign the sensor.";
+    } else if (s.alert_active) {
+      var hrCost = ((s.power_w || 0) / 1000) * (s.tariff_per_kwh || 50);
+      box.hidden = false;
+      box.innerHTML = "<b>Action needed:</b> Turn off <b>" + esc(s.detected_load || "the load") +
+        "</b> — saves <b>" + esc(s.currency || "Rs.") + " " + hrCost.toFixed(2) + "/hr</b>.";
+    } else {
+      box.hidden = true;
+    }
+
+    var evs = s.events || [], html = "";
+    evs.slice().reverse().forEach(function (e) {
+      html += "<tr><td>" + hhmmss(e.t) + "</td><td>" + esc(e.text) + "</td></tr>";
+    });
+    $("evRows").innerHTML = html || '<tr><td colspan="2" class="muted">No events yet.</td></tr>';
+  }
+
+  // ---------- polling ----------
+  function poll() {
+    return api("status?t=" + Math.floor(Date.now() / 1000)).then(function (s) {
+      last = s; failCount = 0;
+      mergeHistory(s.history);
+      $("dot").className = "dot on"; $("live").textContent = "Live";
+      renderGlance(s); renderRoom(s); renderAlerts(s); renderCurrent(s); renderEnergy(s); renderWeekly(s); renderActionAndEvents(s);
+      $("foot").textContent = s.clock_synced ? "Times shown in your local time" : "Pico clock not set yet";
+    }).catch(function () {
+      if (++failCount >= 2) { $("dot").className = "dot"; $("live").textContent = "Offline"; }
+    });
+  }
+  poll();
+  setInterval(poll, 1500);
+  window.addEventListener("resize", function () { if (last) { renderChart(last); renderOccupancyChart(last); } });
+})();
+</script>
+</body>
+</html>
